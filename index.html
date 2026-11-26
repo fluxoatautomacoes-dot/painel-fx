@@ -36,6 +36,12 @@ body.idle{cursor:none}
 .chip{font-size:.85rem;padding:.25rem .7rem;border-radius:.45rem;white-space:nowrap}
 .btn{margin-left:auto;background:transparent;color:var(--mu);border:1px solid var(--line);border-radius:.45rem;padding:.25rem .7rem;font:inherit;font-size:.8rem;cursor:pointer}
 .btn:hover{color:var(--tx);border-color:#3a4357}
+.btn.som-on{color:#86efac;border-color:#1f6f5c}
+.btn.som-trava{color:#fcd34d;border-color:#7c5e10;animation:pisca .9s ease-in-out infinite}
+.city.abriu{animation:pisca .9s ease-in-out infinite}
+@keyframes pisca{50%{background:#2a3350}}
+#aviso{position:fixed;left:50%;top:1rem;transform:translateX(-50%);z-index:50;background:#14532d;color:#bbf7d0;padding:.7rem 1.4rem;border-radius:.7rem;font-size:1.3rem;font-weight:500;box-shadow:0 .4rem 1.6rem #000a;cursor:pointer;display:none;white-space:nowrap}
+#aviso small{display:block;font-size:.8rem;font-weight:400;color:#86efac;text-align:center}
 .nextname{font-size:1.15rem;font-weight:500}
 .nextcd{font-family:var(--mono);font-size:1.5rem;color:var(--ev)}
 .city{border-top:.15rem solid var(--line);border-radius:0 0 .7rem .7rem}
@@ -165,6 +171,7 @@ body.idle{cursor:none}
         <span id="ses" class="chip"></span>
         <span id="dt" class="mu"></span>
         <span class="ivs" style="margin-left:auto"><span class="mu">Ponteiro grande, todos em:</span><span class="ivs" id="ivs"></span></span>
+        <button class="btn" id="som" title="Alarme sonoro na abertura da Ásia (Tóquio), de Londres e de Nova York" style="margin-left:0"></button>
         <button class="btn" id="fs" title="Tecla F" style="margin-left:0">⛶ Tela cheia</button>
         <a class="credit" href="https://br.tradingview.com/" target="_blank" rel="noopener">cotações e medidores: TradingView</a>
       </div>
@@ -182,6 +189,7 @@ body.idle{cursor:none}
 
   <section class="tl" id="tl"></section>
 </div>
+<div id="aviso" title="clique para fechar"></div>
 
 <script src="eventos.js"></script>
 <script>
@@ -302,6 +310,84 @@ function desenhaRelogio(br, now, ses, hoje, closed){
 }
 
 // ═══════════════════════════════════════════════════════════════
+// ALARME SONORO na abertura das sessões (desde 26/11/2026)
+// Ásia (Tóquio) 9h · Londres 8h · Nova York 8h, em hora LOCAL de cada praça (horário de verão sozinho)
+// Cada sessão tem um toque próprio (2, 3 ou 4 notas) + a voz dizendo qual abriu. Não toca com o mercado fechado.
+// ═══════════════════════════════════════════════════════════════
+const ALARME = {
+  TK:  { nome:'Ásia (Tóquio)', fala:'Abertura da Ásia. Tóquio abriu.',  notas:[659.25, 880] },
+  LON: { nome:'Londres',       fala:'Abertura de Londres.',             notas:[523.25, 659.25, 783.99] },
+  NY:  { nome:'Nova York',     fala:'Abertura de Nova York.',           notas:[392.00, 523.25, 659.25, 783.99] },
+};
+let somLigado = true;
+try { somLigado = localStorage.getItem('painelfx-som') !== '0'; } catch(e){}
+let actx = null;
+const disparou = new Set();      // sessão + dia já tocados (não repete)
+const piscaAte = {};             // cidade piscando até (ms)
+function audio(){
+  if(!actx){ const AC = window.AudioContext || window.webkitAudioContext; if(AC) try { actx = new AC(); } catch(e){} }
+  return actx;
+}
+const somLiberado = () => !!actx && actx.state === 'running';
+function liberaSom(){ const a = audio(); if(a && a.state === 'suspended') a.resume().catch(() => {}); }
+// sino: cada nota é um seno com o harmônico em cima, caindo devagar
+function sino(notas, vezes = 2){
+  const a = audio(); if(!a) return 0;
+  const passo = .32, pausa = .5, t0 = a.currentTime + .05;
+  for(let r = 0; r < vezes; r++) notas.forEach((f, i) => {
+    const t = t0 + r*(notas.length*passo + pausa) + i*passo;
+    [[f, 1], [f*2, .25], [f*3, .08]].forEach(([fr, vol]) => {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = 'sine'; o.frequency.value = fr;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.3*vol, t + .01);
+      g.gain.exponentialRampToValueAtTime(.0001, t + 1.4);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 1.5);
+    });
+  });
+  return (vezes*(notas.length*passo + pausa) + .9) * 1000;
+}
+function fala(txt){
+  try {
+    if(!('speechSynthesis' in window)) return;
+    const u = new SpeechSynthesisUtterance(txt); u.lang = 'pt-BR'; u.rate = 1;
+    const v = speechSynthesis.getVoices().find(x => /^pt[-_]BR/i.test(x.lang)); if(v) u.voice = v;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch(e){}
+}
+function avisa(k, hora){
+  const el = document.getElementById('aviso');
+  el.innerHTML = `🔔 Abertura ${k === 'TK' ? 'da' : 'de'} ${ALARME[k].nome}<small>${hora} Brasília · clique para fechar</small>`;
+  el.style.display = 'block';
+  clearTimeout(avisa.t); avisa.t = setTimeout(() => el.style.display = 'none', 90000);
+  piscaAte[k] = Date.now() + 90000;
+}
+function tocaAlarme(k, hora){
+  avisa(k, hora);
+  if(!somLigado) return;
+  liberaSom();
+  const ms = sino(ALARME[k].notas);
+  setTimeout(() => fala(ALARME[k].fala), ms);
+}
+function desenhaSom(){
+  const b = document.getElementById('som');
+  if(!somLigado){ b.className = 'btn'; b.textContent = '🔕 Alarme desligado'; return; }
+  if(!somLiberado()){ b.className = 'btn som-trava'; b.textContent = '🔔 Clique para liberar o som'; return; }
+  b.className = 'btn som-on'; b.textContent = '🔔 Alarme ligado';
+}
+// confere a abertura de cada sessão (chamado a cada segundo pelo tick)
+function confereAberturas(br, ses, nowM, closed){
+  ['TK','LON','NY'].forEach(k => {
+    const desde = (1440 - ate(ses[k][0], nowM)) % 1440;      // minutos desde a abertura
+    const chave = k + ' ' + br.ymd;
+    if(!closed && desde < 2 && !disparou.has(chave)){ disparou.add(chave); tocaAlarme(k, hhmm(ses[k][0])); }
+    const el = document.getElementById('c-' + k);
+    if(el) el.classList.toggle('abriu', (piscaAte[k] || 0) > Date.now());
+  });
+  desenhaSom();
+}
+
+// ═══════════════════════════════════════════════════════════════
 function tick(){
   const d = new Date();
   const br = partes(TZ.BR, d), lon = partes(TZ.LON, d), ny = partes(TZ.NY, d), tk = partes(TZ.TK, d);
@@ -403,6 +489,7 @@ function tick(){
   document.getElementById('tl').innerHTML = t;
 
   desenhaRelogio(br, now, ses, hoje, closed);
+  confereAberturas(br, ses, nowM, closed);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -538,6 +625,19 @@ async function telaCheia(){
   try{ if('wakeLock' in navigator && !lock) lock = await navigator.wakeLock.request('screen'); }catch(e){}
 }
 document.getElementById('fs').addEventListener('click', telaCheia);
+
+// ── botão do alarme: liberar o som (o navegador exige 1 clique) · ligar com teste · desligar ──
+document.getElementById('som').addEventListener('click', () => {
+  if(somLigado && somLiberado()){ somLigado = false; }
+  else { somLigado = true; liberaSom(); setTimeout(() => sino(ALARME.LON.notas, 1), 150); }
+  try { localStorage.setItem('painelfx-som', somLigado ? '1' : '0'); } catch(e){}
+  desenhaSom();
+});
+// qualquer clique ou tecla na página também libera o som
+['pointerdown','keydown'].forEach(ev => document.addEventListener(ev, liberaSom, { passive:true }));
+document.getElementById('aviso').addEventListener('click', e => { e.currentTarget.style.display = 'none'; Object.keys(piscaAte).forEach(k => piscaAte[k] = 0); });
+if('speechSynthesis' in window) try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; } catch(e){}
+audio(); desenhaSom();
 document.addEventListener('keydown', e => { if(e.key === 'f' || e.key === 'F') telaCheia(); });
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') lock = null; });
 
