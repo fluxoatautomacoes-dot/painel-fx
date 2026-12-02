@@ -198,7 +198,7 @@ body.idle{cursor:none}
 // Oficial desde 18/11/2026. A versão anterior (só botões) ficou em painel-fx-botoes.html
 // ═══════════════════════════════════════════════════════════════
 const TZ = { BR:'America/Sao_Paulo', LON:'Europe/London', NY:'America/New_York', TK:'Asia/Tokyo' };
-const PARES = ['XAUUSD','EURUSD','GBPUSD','USDJPY','GBPJPY'];
+const PARES = ['XAUUSD','EURUSD','GBPUSD','USDJPY','BTCUSD'];
 
 // Sessões em hora LOCAL de cada praça (horário de verão se ajusta sozinho)
 const SESSOES = { TK:[TZ.TK,9,18], LON:[TZ.LON,8,17], NY:[TZ.NY,8,17] };
@@ -210,8 +210,10 @@ const JANELAS = {
   EURUSD:{ o:[[TZ.NY,8,11]],                b:[[TZ.LON,8,13],[TZ.NY,11,12]] },
   GBPUSD:{ o:[[TZ.LON,7,9],[TZ.NY,8,10]],   b:[[TZ.LON,9,13],[TZ.NY,10,12]] },
   USDJPY:{ o:[[TZ.NY,8,10],[TZ.TK,9,11]],   b:[[TZ.LON,8,13],[TZ.NY,10,12],[TZ.TK,11,14]] },
-  GBPJPY:{ o:[[TZ.LON,7,9],[TZ.NY,8,10]],   b:[[TZ.LON,9,13],[TZ.NY,10,12],[TZ.TK,9,14]] },
+  // BTC: amplitude por hora na Coinbase, 01/10 a 01/12/2026, dias úteis (medido em 02/12/2026)
+  BTCUSD:{ o:[[TZ.NY,9,12]],                b:[[TZ.NY,8,9],[TZ.NY,12,13],[TZ.NY,21,23]] },
 };
+const VINTE_QUATRO_7 = ['BTCUSD'];   // não fecha no fim de semana
 const ROLLOVER = [TZ.NY,17,18];
 
 // Horários fixos de todo dia
@@ -256,6 +258,7 @@ function fechado(ny){
 
 // ── qualidade da hora para um par ──
 function qualidade(p, now, closed){
+  if(closed && VINTE_QUATRO_7.includes(p)) return ['Fim de semana · 24h','q-weak','#5d606b'];
   if(closed) return ['Mercado fechado','q-off','#5d606b'];
   const [ra, rb] = win(ROLLOVER);
   if(inR(now, ra, rb)) return ['Evitar · rollover','q-roll','#ef4444'];
@@ -495,11 +498,11 @@ function tick(){
 // ═══════════════════════════════════════════════════════════════
 // WIDGETS DO TRADINGVIEW (cotação ao vivo + medidores)
 // ═══════════════════════════════════════════════════════════════
-const SIMBOLO = { XAUUSD:'OANDA:XAUUSD', EURUSD:'OANDA:EURUSD', GBPUSD:'OANDA:GBPUSD', USDJPY:'OANDA:USDJPY', GBPJPY:'OANDA:GBPJPY' };
-const ADR_MEDIO = { XAUUSD:'ADR ≈ US$ 100', EURUSD:'ADR 61 pips', GBPUSD:'ADR 80 pips', USDJPY:'ADR 102 pips', GBPJPY:'ADR 133 pips' };
+const SIMBOLO = { XAUUSD:'OANDA:XAUUSD', EURUSD:'OANDA:EURUSD', GBPUSD:'OANDA:GBPUSD', USDJPY:'OANDA:USDJPY', BTCUSD:'BITSTAMP:BTCUSD' };
+const ADR_MEDIO = { XAUUSD:'ADR ≈ US$ 100', EURUSD:'ADR 61 pips', GBPUSD:'ADR 80 pips', USDJPY:'ADR 102 pips', BTCUSD:'ADR ≈ US$ 2.230' };
 const MERCADO_PARES = [
   { proName:'OANDA:XAUUSD', title:'Ouro' }, { proName:'OANDA:EURUSD', title:'EURUSD' }, { proName:'OANDA:GBPUSD', title:'GBPUSD' },
-  { proName:'OANDA:USDJPY', title:'USDJPY' }, { proName:'OANDA:GBPJPY', title:'GBPJPY' },
+  { proName:'OANDA:USDJPY', title:'USDJPY' }, { proName:'BITSTAMP:BTCUSD', title:'BTCUSD' },
 ];
 const MERCADO_MOTORES = [
   { proName:'CAPITALCOM:DXY',  title:'Dólar (DXY)' },
